@@ -53,4 +53,4 @@ Authentication, query depth and size limits, caching, schema versions, federatio
 
 ## License
 
-Code: MIT, see `LICENSE`. Script and documentation: CC BY 4.0, see `LICENSE-CONTENT.md`. The data (https://gettingapistowork.dev/data/gettingapistowork.json) has its own CC BY 4.0 license, see https://gettingapistowork.dev/data/.
+Code: MIT, see `LICENSE`. Documentation: CC BY 4.0, see `LICENSE-CONTENT.md`. The data (https://gettingapistowork.dev/data/gettingapistowork.json) has its own CC BY 4.0 license, see https://gettingapistowork.dev/data/.
