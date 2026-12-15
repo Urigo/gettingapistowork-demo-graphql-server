@@ -2,8 +2,8 @@
 
 A GraphQL server in one file, over the open data of [Getting APIs to Work](https://gettingapistowork.dev/). The first demo in a short series on API management at scale: what GraphQL federation does for governing and integrating a large API landscape is the subject of the following videos.
 
-- Video: https://www.youtube.com/watch?v=TODO
-- Page on the site: https://gettingapistowork.dev/videos/TODO/
+- Video: https://youtu.be/J1Hxhf24ES4
+- Page on the site: https://gettingapistowork.dev/videos/setting-up-a-graphql-server/
 - Live result: https://api.gettingapistowork.dev/graphql (the full API this demo was reduced from)
 
 ## What you build
