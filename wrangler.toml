@@ -1,0 +1,12 @@
+name = "gettingapistowork-demo-graphql-server"
+main = "main.ts"
+compatibility_date = "2026-12-01"
+
+# schema.graphql and playground.html are bundled as text.
+[[rules]]
+type = "Text"
+globs = ["**/*.graphql", "**/*.html"]
+fallthrough = true
+
+[vars]
+DATA_URL = "https://gettingapistowork.dev/data/gettingapistowork.json"

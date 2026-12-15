@@ -1,31 +1,56 @@
-<!-- Template: replace this file. Delete this comment when you do. -->
-# gettingapistowork-demo-TOPIC
+# gettingapistowork-demo-graphql-server
 
-One sentence: what you build, in the video and in this repo.
+A GraphQL server in one file, over the open data of [Getting APIs to Work](https://gettingapistowork.dev/). The first demo in a short series on API management at scale: GraphQL federation as a way to govern and integrate a large API landscape comes next.
 
 - Video: https://www.youtube.com/watch?v=TODO
 - Page on the site: https://gettingapistowork.dev/videos/TODO/
+- Live result: https://api.gettingapistowork.dev/graphql (the full API this demo was reduced from)
 
 ## What you build
 
-What works at the end, and what the files are.
+A GraphQL endpoint with three entry points, `stats`, `guest(id)` and `videos(search, first)`, a playground in the browser, and a Cloudflare Worker you can deploy with one command.
+
+| File | What it is |
+| --- | --- |
+| `schema.graphql` | The contract: types and fields |
+| `server.ts` | The handler: schema, resolvers, execution |
+| `main.ts` | The Cloudflare Worker around the handler |
+| `playground.html` | GraphiQL, loaded by the browser |
+| `server.test.ts` | Tests, run in Node |
 
 ## Requirements
 
-Tools and accounts, with versions.
+[Node.js](https://nodejs.org/) 22.19 or later (Wrangler needs it; the tests alone run on 22.6). A free Cloudflare account for step 5 only.
 
 ## Steps
 
-Numbered steps. These are the narration beats of `script.md`, with the commands to run.
-
-1. **Step name.** What and why, then the command.
+1. **The data.** The site publishes everything as one JSON file under CC BY 4.0: https://gettingapistowork.dev/data/gettingapistowork.json. It is the only input this demo needs, and it is open. The server loads it once and keeps it in memory; `DATA_URL` in `wrangler.toml` points at it.
+2. **The schema.** Read `schema.graphql`. Descriptions in quotes become documentation in the playground.
+3. **The server.** Read `server.ts`. The only dependency is `graphql`.
+4. **Run it.**
+   ```
+   npm install
+   npm run dev       # http://localhost:8787/graphql
+   ```
+   Try:
+   ```
+   {
+     stats { videos guests }
+     guest(id: "mike-amundsen") { name videoCount videos(first: 3) { title date } }
+   }
+   ```
+   or from a terminal:
+   ```
+   curl -s localhost:8787/graphql -H 'content-type: application/json' \
+     -d '{"query":"{ stats { videos guests } }"}'
+   ```
+5. **Deploy it.** `npx wrangler login`, then `npm run deploy`. The deploy gives you a `workers.dev` address. Add a custom domain in `wrangler.toml` if you have one on Cloudflare.
+6. **Test it.** `npm test` downloads the data and runs five tests in Node, without Cloudflare.
 
 ## What it leaves out
 
-What this demo skips on purpose, and where to look next.
+Authentication, query depth and size limits, caching, schema versions, federation. The [full API](https://github.com/dret/gettingapistowork-api) has some of these.
 
 ## License
 
-Code: MIT, see `LICENSE`. Script and documentation: CC BY 4.0, see `LICENSE-CONTENT.md`.
-
-This repo is a Demo of [Getting APIs to Work](https://gettingapistowork.dev/): a short screencast with voiceover and a repo you can run yourself. The format is documented in ADR 0047 of the site's private repo, `dret/gettingapistowork`.
+Code: MIT, see `LICENSE`. Script and documentation: CC BY 4.0, see `LICENSE-CONTENT.md`. The data (https://gettingapistowork.dev/data/gettingapistowork.json) has its own CC BY 4.0 license, see https://gettingapistowork.dev/data/.

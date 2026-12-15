@@ -1,0 +1,34 @@
+"""
+Getting APIs to Work, the YouTube channel by Erik Wilde.
+Data: https://gettingapistowork.dev/data/ (CC BY 4.0)
+"""
+type Query {
+  "Numbers about the whole channel."
+  stats: Stats!
+  "One guest by id, the slug in their URL, such as `mike-amundsen`."
+  guest(id: ID!): Guest
+  "Videos, newest first. `search` matches words in the title."
+  videos(search: String, first: Int = 10): [Video!]!
+}
+
+type Stats {
+  videos: Int!
+  guests: Int!
+}
+
+type Guest {
+  id: ID!
+  name: String!
+  videoCount: Int!
+  "This guest's videos, newest first."
+  videos(first: Int = 10): [Video!]!
+}
+
+type Video {
+  id: ID!
+  title: String!
+  "Publication date, YYYY-MM-DD."
+  date: String!
+  url: String!
+  guests: [Guest!]!
+}

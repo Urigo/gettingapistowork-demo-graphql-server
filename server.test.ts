@@ -1,0 +1,49 @@
+// Runs the handler in Node against a data file, so no Cloudflare and no network are needed.
+// By default it downloads the open data export; DATA_FILE points at a local copy instead.
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHandler } from "./server.ts";
+
+const DATA_URL = "https://gettingapistowork.dev/data/gettingapistowork.json";
+const data = process.env.DATA_FILE
+  ? JSON.parse(readFileSync(process.env.DATA_FILE, "utf8"))
+  : await (await fetch(DATA_URL)).json();
+const handle = createHandler(readFileSync("schema.graphql", "utf8"), "<html></html>", async () => data);
+
+async function ask(query: string) {
+  const response = await handle(
+    new Request("http://localhost/graphql", { method: "POST", body: JSON.stringify({ query }) }),
+  );
+  return (await response.json()) as any;
+}
+
+test("stats counts videos and guests", async () => {
+  const { data: d } = await ask("{ stats { videos guests } }");
+  assert.equal(d.stats.videos, data.videos.length);
+  assert.equal(d.stats.guests, data.guests.length);
+});
+
+test("a guest's videos are newest first", async () => {
+  const { data: d } = await ask('{ guest(id: "mike-amundsen") { name videoCount videos(first: 3) { title date } } }');
+  assert.equal(d.guest.name, "Mike Amundsen");
+  const dates = d.guest.videos.map((v: any) => v.date);
+  assert.deepEqual(dates, [...dates].sort().reverse());
+});
+
+test("unknown guest is null, not an error", async () => {
+  const body = await ask('{ guest(id: "nobody") { name } }');
+  assert.equal(body.data.guest, null);
+  assert.equal(body.errors, undefined);
+});
+
+test("search finds videos by title words", async () => {
+  const { data: d } = await ask('{ videos(search: "openapi", first: 5) { title guests { name } } }');
+  assert.ok(d.videos.length > 0);
+  for (const v of d.videos) assert.match(v.title.toLowerCase(), /openapi/);
+});
+
+test("an invalid query gets errors", async () => {
+  const body = await ask("{ nope }");
+  assert.ok(body.errors.length > 0);
+});

@@ -1,0 +1,16 @@
+{
+  "name": "gettingapistowork-demo-graphql-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --experimental-strip-types --test server.test.ts"
+  },
+  "dependencies": {
+    "graphql": "^16"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
