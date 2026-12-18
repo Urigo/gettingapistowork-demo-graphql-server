@@ -9,8 +9,10 @@ type Query {
   stats: Stats!
   "One guest by the slug in their URL, such as `mike-amundsen`, or by `id`."
   guest(id: ID!): Guest
+  "Videos, newest first, a page at a time. `search` matches words in the title. `first` is at most 50."
+  videosConnection(search: String, first: Int = 10, after: String): VideoConnection!
   "Videos, newest first. `search` matches words in the title. `first` is at most 50."
-  videos(search: String, first: Int = 10): [Video!]!
+  videos(search: String, first: Int = 10): [Video!]! @deprecated(reason: "Use `videosConnection`, which can page through all of them.")
 }
 
 "An object that `node(id:)` can fetch again by its `id`."
@@ -37,8 +39,10 @@ type Guest implements Node {
   name: String!
   "How many videos this guest is in."
   videoCount: Int!
+  "This guest's videos, newest first, a page at a time. `first` is at most 50."
+  videosConnection(first: Int = 10, after: String): VideoConnection!
   "This guest's videos, newest first. `first` is at most 50."
-  videos(first: Int = 10): [Video!]!
+  videos(first: Int = 10): [Video!]! @deprecated(reason: "Use `videosConnection`, which can page through all of them.")
 }
 
 "One video of the channel."
@@ -57,6 +61,36 @@ type Video implements Node {
   url: String!
   "The guests in this video."
   guests: [Guest!]!
+}
+
+"A page of videos."
+type VideoConnection {
+  "The videos on this page, each with its cursor."
+  edges: [VideoEdge!]!
+  "Where this page is in the list."
+  pageInfo: PageInfo!
+  "How many videos the whole list has."
+  totalCount: Int!
+}
+
+"One video on a page."
+type VideoEdge {
+  "The video."
+  node: Video!
+  "Pass this as `after` to get the videos that follow."
+  cursor: String!
+}
+
+"Where a page is in its list."
+type PageInfo {
+  "Whether there are more items after this page."
+  hasNextPage: Boolean!
+  "Whether there are items before this page."
+  hasPreviousPage: Boolean!
+  "The cursor of the first item on this page."
+  startCursor: String
+  "The cursor of the last item on this page."
+  endCursor: String
 }
 
 "A date without a time, YYYY-MM-DD."

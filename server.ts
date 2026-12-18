@@ -3,7 +3,13 @@
 // validates and executes the queries. GraphQL Yoga is the HTTP part: it reads
 // the request, answers as the GraphQL over HTTP spec says and serves GraphiQL.
 import {
+  getNamedType,
+  getNullableType,
   GraphQLError,
+  type GraphQLNamedType,
+  isInterfaceType,
+  isListType,
+  isObjectType,
   Kind,
   type SelectionSetNode,
   type ValidationRule,
@@ -35,7 +41,7 @@ export type Context = { db: ReturnType<typeof index> };
 // The limits. A video has guests and a guest has videos, so without them a
 // short query can ask for a very long answer.
 const MAX_FIRST = 50;
-const MAX_DEPTH = 6;
+const MAX_LISTS = 3;
 
 // `first` can be sent as null, which means "no preference".
 const page = (first?: number | null) =>
@@ -54,6 +60,42 @@ function fromGlobalId(id: string) {
     return undefined; // not base64, so not one of ours
   }
 }
+
+// A page of a list, in the shape of the GraphQL Cursor Connections spec:
+// https://relay.dev/graphql/connections.htm
+const cursorOf = (node: { id: string }) => btoa(`cursor:${node.id}`);
+
+function connection<T extends { id: string }>(
+  all: T[],
+  first?: number | null,
+  after?: string | null,
+) {
+  const start =
+    after == null ? 0 : all.findIndex((node) => cursorOf(node) === after) + 1;
+  if (after != null && start === 0) {
+    throw new GraphQLError("`after` is not a cursor from this list.");
+  }
+  const edges = all
+    .slice(start, start + page(first))
+    .map((node) => ({ node, cursor: cursorOf(node) }));
+  return {
+    edges,
+    totalCount: all.length,
+    pageInfo: {
+      hasNextPage: start + edges.length < all.length,
+      hasPreviousPage: start > 0,
+      startCursor: edges.at(0)?.cursor ?? null,
+      endCursor: edges.at(-1)?.cursor ?? null,
+    },
+  };
+}
+
+const matching = (videos: Video[], search?: string | null) => {
+  const words = (search ?? "").toLowerCase().split(/\s+/);
+  return videos.filter((v) =>
+    words.every((w) => v.title.toLowerCase().includes(w))
+  );
+};
 
 // Everything the resolvers look up, worked out once per data file. Each row
 // is tagged with its type, which is how `node` knows what it found.
@@ -106,33 +148,53 @@ function cached<T>(load: () => Promise<T>, maxAge = 5 * 60_000) {
   };
 }
 
-// Rejects a query that nests fields deeper than MAX_DEPTH, before it runs.
-const maxDepth: ValidationRule = (context) => {
-  const depth = (set: SelectionSetNode | undefined, seen: string[]): number =>
+// Rejects a query that nests lists more than MAX_LISTS deep, before it runs.
+// Lists are what multiply: each one can hold MAX_FIRST items.
+const maxLists: ValidationRule = (context) => {
+  const schema = context.getSchema();
+  const lists = (
+    set: SelectionSetNode | undefined,
+    parent: GraphQLNamedType | null | undefined,
+    seen: string[],
+  ): number =>
     Math.max(
       0,
       ...(set?.selections ?? []).map((s) => {
         if (s.kind === Kind.FIELD) {
-          // Introspection has its own limit in graphql-js.
-          return s.name.value.startsWith("__")
-            ? 0
-            : 1 + depth(s.selectionSet, seen);
+          const field = isObjectType(parent) || isInterfaceType(parent)
+            ? parent.getFields()[s.name.value]
+            : undefined;
+          // No field: introspection, which has its own limit in graphql-js.
+          if (!field) return 0;
+          return (
+            (isListType(getNullableType(field.type)) ? 1 : 0) +
+            lists(s.selectionSet, getNamedType(field.type), seen)
+          );
         }
-        if (s.kind === Kind.INLINE_FRAGMENT) return depth(s.selectionSet, seen);
+        if (s.kind === Kind.INLINE_FRAGMENT) {
+          const on = s.typeCondition?.name.value;
+          return lists(s.selectionSet, on ? schema.getType(on) : parent, seen);
+        }
         if (seen.includes(s.name.value)) return 0;
-        return depth(context.getFragment(s.name.value)?.selectionSet, [
-          ...seen,
-          s.name.value,
-        ]);
+        const fragment = context.getFragment(s.name.value);
+        return lists(
+          fragment?.selectionSet,
+          fragment && schema.getType(fragment.typeCondition.name.value),
+          [...seen, s.name.value],
+        );
       }),
     );
   return {
     OperationDefinition(node) {
-      const found = depth(node.selectionSet, []);
-      if (found > MAX_DEPTH) {
+      const found = lists(
+        node.selectionSet,
+        schema.getRootType(node.operation),
+        [],
+      );
+      if (found > MAX_LISTS) {
         context.reportError(
           new GraphQLError(
-            `This query is ${found} levels deep. The limit is ${MAX_DEPTH}.`,
+            `This query nests lists ${found} deep. The limit is ${MAX_LISTS}.`,
             { nodes: node },
           ),
         );
@@ -157,24 +219,31 @@ export function createServer(sdl: string, load: () => Promise<Data>) {
             guests: db.guests.length,
           }),
           guest: (_, { id }: { id: string }, { db }) => db.guest(id),
+          videosConnection: (
+            _,
+            { search, first, after }: {
+              search?: string;
+              first?: number;
+              after?: string;
+            },
+            { db },
+          ) => connection(matching(db.videos, search), first, after),
           videos: (
             _,
-            { search, first }: { search?: string; first: number },
+            { search, first }: { search?: string; first?: number },
             { db },
-          ) => {
-            const words = (search ?? "").toLowerCase().split(/\s+/);
-            return db.videos
-              .filter((v) =>
-                words.every((w) => v.title.toLowerCase().includes(w))
-              )
-              .slice(0, page(first));
-          },
+          ) => matching(db.videos, search).slice(0, page(first)),
         },
         Guest: {
           id: globalId,
           slug: (guest: Guest) => guest.id,
           videoCount: (guest: Guest) => guest.videos.length,
-          videos: (guest: Guest, { first }: { first: number }, { db }) =>
+          videosConnection: (
+            guest: Guest,
+            { first, after }: { first?: number; after?: string },
+            { db },
+          ) => connection(db.videosByGuest.get(guest.id)!, first, after),
+          videos: (guest: Guest, { first }: { first?: number }, { db }) =>
             db.videosByGuest.get(guest.id)!.slice(0, page(first)),
         },
         Video: {
@@ -190,7 +259,7 @@ export function createServer(sdl: string, load: () => Promise<Data>) {
     context: async () => ({ db: await db() }),
     plugins: [
       {
-        onValidate: ({ addValidationRule }) => addValidationRule(maxDepth),
+        onValidate: ({ addValidationRule }) => addValidationRule(maxLists),
       } satisfies Plugin,
     ],
     // Warnings and errors only. Cloudflare already logs every request.

@@ -8,7 +8,7 @@ A GraphQL server in one file, over the open data of [Getting APIs to Work](https
 
 ## What you build
 
-A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videos(search, first)` and `node(id)`, a playground in the browser, and a Cloudflare Worker you can deploy with one command.
+A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videosConnection(search, first, after)` and `node(id)`, a playground in the browser, and a Cloudflare Worker you can deploy with one command.
 
 | File | What it is |
 | --- | --- |
@@ -35,7 +35,10 @@ A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videos(search,
    ```
    {
      stats { videos guests }
-     guest(id: "mike-amundsen") { name videoCount videos(first: 3) { title publishedOn } }
+     guest(id: "mike-amundsen") {
+       name
+       videosConnection(first: 3) { totalCount edges { node { title publishedOn } } }
+     }
    }
    ```
    or from a terminal:
@@ -48,18 +51,19 @@ A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videos(search,
 
 ## Limits
 
-A video has guests and a guest has videos, so a short query can ask for a very long answer. Two limits in `server.ts` stop that: `first` is at most 50, and a query can be at most 6 levels deep. A deeper query is refused before it runs.
+A video has guests and a guest has videos, so a short query can ask for a very long answer. Two limits in `server.ts` stop that: `first` is at most 50, and a query can nest lists at most 3 deep. A query that nests more is refused before it runs.
 
 ## The shape of the schema
 
 The schema follows the conventions that GraphQL clients and tools expect:
 
 - **Every object has a global `id`**, and `node(id:)` fetches any object again by it ([Global Object Identification](https://graphql.org/learn/global-object-identification/)). A guest and a video can have the same slug, so the `id` is not the slug. The slug is in `slug`, and `guest(id:)` takes either.
+- **Lists that can grow are connections** ([Cursor Connections](https://relay.dev/graphql/connections.htm)): `videosConnection` returns a page of `edges`, a `totalCount`, and a `pageInfo` with the cursor to pass as `after` for the next page.
 - **Everything has a description**, and the `LocalDate` scalar links to its specification with `@specifiedBy`.
 
 ## Changing the schema
 
-A client that works today should work tomorrow. So a field is not renamed or retyped: the new field is added and the old one is marked `@deprecated`, the way `Video.date` is here. On a pull request, CI runs [GraphQL Inspector](https://the-guild.dev/graphql/inspector) and fails if `schema.graphql` changed in a way that would break a client.
+A client that works today should work tomorrow. So a field is not renamed or retyped: the new field is added and the old one is marked `@deprecated`, the way `Video.date` and the `videos` lists are here. On a pull request, CI runs [GraphQL Inspector](https://the-guild.dev/graphql/inspector) and fails if `schema.graphql` changed in a way that would break a client.
 
 ## What it leaves out
 

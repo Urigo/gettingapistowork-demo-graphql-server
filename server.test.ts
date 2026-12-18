@@ -97,22 +97,53 @@ test("first: null means the default", async () => {
   assert.equal(d.videos.length, 10);
 });
 
-test("six levels are allowed", async () => {
-  const body = await ask("{ videos { guests { videos { guests { videos { id } } } } } }");
+test("lists three deep are allowed", async () => {
+  const body = await ask("{ videosConnection { edges { node { guests { videosConnection { edges { node { id } } } } } } } }");
   assert.equal(body.errors, undefined);
 });
 
-test("a query that is too deep is refused before it runs", async () => {
-  const body = await ask("{ videos { guests { videos { guests { videos { guests { videos { id } } } } } } } }");
-  assert.match(body.errors[0].message, /8 levels deep/);
+test("lists four deep are refused before anything runs", async () => {
+  const body = await ask("{ videos { guests { videos { guests { id } } } } }");
+  assert.match(body.errors[0].message, /nests lists 4 deep/);
   assert.equal(body.data, undefined);
 });
 
-test("fragments count towards the depth", async () => {
+test("fragments count towards the nesting", async () => {
   const body = await ask(
-    "{ videos { ...V } } fragment V on Video { guests { videos { guests { videos { guests { videos { id } } } } } } }",
+    "{ videosConnection { edges { ...E } } } fragment E on VideoEdge { node { guests { videos { guests { id } } } } }",
   );
-  assert.match(body.errors[0].message, /8 levels deep/);
+  assert.match(body.errors[0].message, /nests lists 4 deep/);
+});
+
+test("videosConnection pages through every video once", async () => {
+  const seen: string[] = [];
+  let after: string | null = null;
+  do {
+    const { data: d } = await ask(
+      `{ videosConnection(first: 50${after ? `, after: "${after}"` : ""}) { totalCount pageInfo { hasNextPage hasPreviousPage endCursor } edges { cursor node { slug } } } }`,
+    );
+    const c = d.videosConnection;
+    assert.equal(c.totalCount, data.videos.length);
+    assert.equal(c.pageInfo.hasPreviousPage, after !== null);
+    assert.equal(c.pageInfo.endCursor, c.edges.at(-1).cursor);
+    seen.push(...c.edges.map((e: any) => e.node.slug));
+    after = c.pageInfo.hasNextPage ? c.pageInfo.endCursor : null;
+  } while (after);
+  assert.equal(seen.length, data.videos.length);
+  assert.equal(new Set(seen).size, data.videos.length);
+});
+
+test("a guest's videosConnection counts and pages", async () => {
+  const { data: d } = await ask('{ guest(id: "mike-amundsen") { videoCount videosConnection(first: 2) { totalCount pageInfo { hasNextPage } edges { node { publishedOn } } } } }');
+  const c = d.guest.videosConnection;
+  assert.equal(c.totalCount, d.guest.videoCount);
+  assert.equal(c.edges.length, 2);
+  assert.equal(c.pageInfo.hasNextPage, true);
+});
+
+test("a cursor from nowhere is an error", async () => {
+  const body = await ask('{ videosConnection(after: "nope") { totalCount } }');
+  assert.match(body.errors[0].message, /not a cursor/);
 });
 
 test("GraphiQL's introspection query is not too deep", async () => {
