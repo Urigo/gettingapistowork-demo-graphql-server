@@ -11,27 +11,39 @@ type Query {
   videos(search: String, first: Int = 10): [Video!]!
 }
 
+"Numbers about the whole channel."
 type Stats {
+  "How many videos there are."
   videos: Int!
+  "How many guests there are."
   guests: Int!
 }
 
+"Someone who has been in a video."
 type Guest {
+  "The last part of the guest's URL, such as `mike-amundsen`."
   id: ID!
+  "The guest's full name."
   name: String!
+  "How many videos this guest is in."
   videoCount: Int!
   "This guest's videos, newest first. `first` is at most 50."
   videos(first: Int = 10): [Video!]!
 }
 
+"One video of the channel."
 type Video {
+  "The last part of the video's URL."
   id: ID!
+  "The video's title."
   title: String!
   "The day the video was published."
   publishedOn: LocalDate!
   "Publication date, YYYY-MM-DD."
   date: String! @deprecated(reason: "Use `publishedOn`, which is a `LocalDate`.")
+  "The video's page on gettingapistowork.dev."
   url: String!
+  "The guests in this video."
   guests: [Guest!]!
 }
 
