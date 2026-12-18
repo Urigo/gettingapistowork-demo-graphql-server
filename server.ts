@@ -11,15 +11,25 @@ import {
 import { LocalDateResolver } from "graphql-scalars";
 import { createSchema, createYoga, type Plugin } from "graphql-yoga";
 
+// The rows of the data file. `id` is the slug in the row's URL.
 export type Video = {
+  __typename: "Video";
   id: string;
   title: string;
   date: string;
   url: string;
   guests: string[];
 };
-export type Guest = { id: string; name: string; videos: string[] };
-export type Data = { videos: Video[]; guests: Guest[] };
+export type Guest = {
+  __typename: "Guest";
+  id: string;
+  name: string;
+  videos: string[];
+};
+export type Data = {
+  videos: Omit<Video, "__typename">[];
+  guests: Omit<Guest, "__typename">[];
+};
 export type Context = { db: ReturnType<typeof index> };
 
 // The limits. A video has guests and a guest has videos, so without them a
@@ -31,19 +41,48 @@ const MAX_DEPTH = 6;
 const page = (first?: number | null) =>
   Math.min(Math.max(first ?? 10, 0), MAX_FIRST);
 
-// Everything the resolvers look up, worked out once per data file.
+// Global ids. A guest and a video can have the same slug, so an id is the
+// type and the slug together, and `node(id:)` can find any object by it.
+export const globalId = (object: Video | Guest) =>
+  btoa(`${object.__typename}:${object.id}`);
+
+function fromGlobalId(id: string) {
+  try {
+    const [type, slug] = atob(id).split(":");
+    return { type, slug };
+  } catch {
+    return undefined; // not base64, so not one of ours
+  }
+}
+
+// Everything the resolvers look up, worked out once per data file. Each row
+// is tagged with its type, which is how `node` knows what it found.
 function index(data: Data) {
-  const videos = data.videos.toSorted((a, b) => b.date.localeCompare(a.date));
+  const videos = data.videos
+    .map((v): Video => ({ ...v, __typename: "Video" }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const guests = data.guests.map((g): Guest => ({ ...g, __typename: "Guest" }));
   return {
     videos,
-    guests: data.guests,
-    guestById: new Map(data.guests.map((g) => [g.id, g])),
+    guests,
+    videoById: new Map(videos.map((v) => [v.id, v])),
+    guestById: new Map(guests.map((g) => [g.id, g])),
     videosByGuest: new Map(
-      data.guests.map((g) => {
+      guests.map((g) => {
         const ids = new Set(g.videos);
         return [g.id, videos.filter((v) => ids.has(v.id))];
       }),
     ),
+    // By slug, as before, or by global id.
+    guest(id: string) {
+      const global = fromGlobalId(id);
+      return this.guestById.get(global?.type === "Guest" ? global.slug : id);
+    },
+    node(id: string) {
+      const global = fromGlobalId(id);
+      if (global?.type === "Video") return this.videoById.get(global.slug);
+      if (global?.type === "Guest") return this.guestById.get(global.slug);
+    },
   };
 }
 
@@ -112,11 +151,12 @@ export function createServer(sdl: string, load: () => Promise<Data>) {
       typeDefs: sdl,
       resolvers: {
         Query: {
+          node: (_, { id }: { id: string }, { db }) => db.node(id),
           stats: (_, _args, { db }) => ({
             videos: db.videos.length,
             guests: db.guests.length,
           }),
-          guest: (_, { id }: { id: string }, { db }) => db.guestById.get(id),
+          guest: (_, { id }: { id: string }, { db }) => db.guest(id),
           videos: (
             _,
             { search, first }: { search?: string; first: number },
@@ -131,11 +171,15 @@ export function createServer(sdl: string, load: () => Promise<Data>) {
           },
         },
         Guest: {
+          id: globalId,
+          slug: (guest: Guest) => guest.id,
           videoCount: (guest: Guest) => guest.videos.length,
           videos: (guest: Guest, { first }: { first: number }, { db }) =>
             db.videosByGuest.get(guest.id)!.slice(0, page(first)),
         },
         Video: {
+          id: globalId,
+          slug: (video: Video) => video.id,
           publishedOn: (video: Video) => video.date,
           guests: (video: Video, _args, { db }) =>
             video.guests.map((id) => db.guestById.get(id)),

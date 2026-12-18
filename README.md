@@ -8,7 +8,7 @@ A GraphQL server in one file, over the open data of [Getting APIs to Work](https
 
 ## What you build
 
-A GraphQL endpoint with three entry points, `stats`, `guest(id)` and `videos(search, first)`, a playground in the browser, and a Cloudflare Worker you can deploy with one command.
+A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videos(search, first)` and `node(id)`, a playground in the browser, and a Cloudflare Worker you can deploy with one command.
 
 | File | What it is |
 | --- | --- |
@@ -49,6 +49,13 @@ A GraphQL endpoint with three entry points, `stats`, `guest(id)` and `videos(sea
 ## Limits
 
 A video has guests and a guest has videos, so a short query can ask for a very long answer. Two limits in `server.ts` stop that: `first` is at most 50, and a query can be at most 6 levels deep. A deeper query is refused before it runs.
+
+## The shape of the schema
+
+The schema follows the conventions that GraphQL clients and tools expect:
+
+- **Every object has a global `id`**, and `node(id:)` fetches any object again by it ([Global Object Identification](https://graphql.org/learn/global-object-identification/)). A guest and a video can have the same slug, so the `id` is not the slug. The slug is in `slug`, and `guest(id:)` takes either.
+- **Everything has a description**, and the `LocalDate` scalar links to its specification with `@specifiedBy`.
 
 ## Changing the schema
 

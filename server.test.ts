@@ -43,6 +43,32 @@ test("publishedOn is the date, and date still answers", async () => {
   assert.equal(d.videos[0].publishedOn, d.videos[0].date);
 });
 
+test("node fetches a guest or a video again by its id", async () => {
+  const { data: d } = await ask('{ guest(id: "mike-amundsen") { id slug videos(first: 1) { id slug } } }');
+  assert.equal(d.guest.slug, "mike-amundsen");
+  assert.notEqual(d.guest.id, d.guest.slug);
+
+  const again = (id: string) =>
+    ask(`{ node(id: "${id}") { __typename id ... on Guest { name } ... on Video { title } } }`);
+  assert.deepEqual((await again(d.guest.id)).data.node, { __typename: "Guest", id: d.guest.id, name: "Mike Amundsen" });
+  assert.equal((await again(d.guest.videos[0].id)).data.node.__typename, "Video");
+  assert.equal((await again("mike-amundsen")).data.node, null);
+});
+
+test("a guest and a video with the same slug have different ids", async () => {
+  // mike-amundsen is the slug of a guest and of a video.
+  const { data: d } = await ask('{ videos(search: "Mike Amundsen", first: 50) { id slug } guest(id: "mike-amundsen") { id } }');
+  const video = d.videos.find((v: any) => v.slug === "mike-amundsen");
+  assert.ok(video);
+  assert.notEqual(video.id, d.guest.id);
+});
+
+test("guest takes an id as well as a slug", async () => {
+  const { data: bySlug } = await ask('{ guest(id: "mike-amundsen") { id } }');
+  const { data: byId } = await ask(`{ guest(id: "${bySlug.guest.id}") { name } }`);
+  assert.equal(byId.guest.name, "Mike Amundsen");
+});
+
 test("unknown guest is null, not an error", async () => {
   const body = await ask('{ guest(id: "nobody") { name } }');
   assert.equal(body.data.guest, null);
