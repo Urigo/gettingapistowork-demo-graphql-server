@@ -97,3 +97,28 @@ test("GET takes variables", async () => {
   const response = await handle(new Request(url));
   assert.deepEqual(await response.json(), { data: { guest: { name: "Mike Amundsen" } } });
 });
+
+test("six levels are allowed", async () => {
+  const body = await ask("{ videos { guests { videos { guests { videos { id } } } } } }");
+  assert.equal(body.errors, undefined);
+});
+
+test("a query that is too deep is refused before it runs", async () => {
+  const body = await ask("{ videos { guests { videos { guests { videos { guests { videos { id } } } } } } } }");
+  assert.match(body.errors[0].message, /8 levels deep/);
+  assert.equal(body.data, undefined);
+});
+
+test("fragments count towards the depth", async () => {
+  const body = await ask(
+    "{ videos { ...V } } fragment V on Video { guests { videos { guests { videos { guests { videos { id } } } } } } }",
+  );
+  assert.match(body.errors[0].message, /8 levels deep/);
+});
+
+test("GraphiQL's introspection query is not too deep", async () => {
+  const body = await ask(
+    "{ __schema { types { fields { type { ofType { ofType { ofType { ofType { ofType { name } } } } } } } } } }",
+  );
+  assert.equal(body.errors, undefined);
+});

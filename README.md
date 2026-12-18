@@ -45,11 +45,15 @@ A GraphQL endpoint with three entry points, `stats`, `guest(id)` and `videos(sea
      -d '{"query":"{ stats { videos guests } }"}'
    ```
 5. **Deploy it.** `npx wrangler login`, then `npm run deploy`. The deploy gives you a `workers.dev` address. Add a custom domain in `wrangler.toml` if you have one on Cloudflare.
-6. **Test it.** `npm test` downloads the data and runs five tests in Node, without Cloudflare.
+6. **Test it.** `npm test` downloads the data and runs the tests in Node, without Cloudflare.
+
+## Limits
+
+A video has guests and a guest has videos, so a short query can ask for a very long answer. Two limits in `server.ts` stop that: `first` is at most 50, and a query can be at most 6 levels deep. A deeper query is refused before it runs.
 
 ## What it leaves out
 
-Authentication, query depth and size limits, caching, schema versions, federation. The [full API](https://github.com/dret/gettingapistowork-api) has some of these.
+Authentication, caching, schema versions, federation. The [full API](https://github.com/dret/gettingapistowork-api) has some of these.
 
 ## License
 
