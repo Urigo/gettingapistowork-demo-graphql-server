@@ -1,7 +1,9 @@
 // A GraphQL server in one file: a schema, resolvers and a fetch handler
-// (Request in, Response out) over a JSON data file. graphql-js parses,
-// validates and executes the queries. GraphQL Yoga is the HTTP part: it reads
-// the request, answers as the GraphQL over HTTP spec says and serves GraphiQL.
+// (Request in, Response out) over a JSON data file. Pothos builds the schema
+// and its resolvers together. graphql-js parses, validates and executes the
+// queries. GraphQL Yoga is the HTTP part: it reads the request, answers as
+// the GraphQL over HTTP spec says and serves GraphiQL.
+import SchemaBuilder from "@pothos/core";
 import {
   getNamedType,
   getNullableType,
@@ -15,7 +17,7 @@ import {
   type ValidationRule,
 } from "graphql";
 import { LocalDateResolver } from "graphql-scalars";
-import { createSchema, createYoga, type Plugin } from "graphql-yoga";
+import { createYoga, type Plugin } from "graphql-yoga";
 
 // The rows of the data file. `id` is the slug in the row's URL.
 export type Video = {
@@ -213,59 +215,239 @@ const cacheGet: Plugin = {
   },
 };
 
-export function createServer(sdl: string, load: () => Promise<Data>) {
+// The schema, written as code. Pothos knows the type of every parent,
+// argument and return value from here, so nothing is typed by hand and a
+// resolver that does not fit its field does not compile. `npm run schema`
+// prints the result to schema.graphql, which stays the contract to read.
+const builder = new SchemaBuilder<{
+  Context: Context;
+  DefaultFieldNullability: false;
+  Scalars: {
+    ID: { Input: string; Output: string };
+    LocalDate: { Input: string; Output: string };
+  };
+}>({ defaultFieldNullability: false });
+
+builder.scalarType("LocalDate", {
+  description: "A date without a time, YYYY-MM-DD.",
+  specifiedByURL: "https://scalars.graphql.org/andimarek/local-date.html",
+  // Only ever an output here, so it only needs checking on the way out.
+  serialize: (value) => LocalDateResolver.serialize(value),
+});
+
+// Every object has a global id and can be fetched again by it. Which type an
+// object is comes from its `__typename`.
+const NodeType = builder.interfaceRef<Video | Guest>("Node").implement({
+  description: "An object that `node(id:)` can fetch again by its `id`.",
+  fields: (t) => ({
+    id: t.id({
+      description: "Unique across all types. Treat it as opaque.",
+      resolve: globalId,
+    }),
+  }),
+});
+
+const StatsType = builder
+  .objectRef<{ videos: number; guests: number }>("Stats")
+  .implement({
+    description: "Numbers about the whole channel.",
+    fields: (t) => ({
+      videos: t.exposeInt("videos", {
+        description: "How many videos there are.",
+      }),
+      guests: t.exposeInt("guests", {
+        description: "How many guests there are.",
+      }),
+    }),
+  });
+
+// A Guest is a row of the data file, and so is a Video.
+const GuestType = builder.objectRef<Guest>("Guest");
+const VideoType = builder.objectRef<Video>("Video");
+
+type VideoConnection = ReturnType<typeof connection<Video>>;
+
+const PageInfoType = builder
+  .objectRef<VideoConnection["pageInfo"]>("PageInfo")
+  .implement({
+    description: "Where a page is in its list.",
+    fields: (t) => ({
+      hasNextPage: t.exposeBoolean("hasNextPage", {
+        description: "Whether there are more items after this page.",
+      }),
+      hasPreviousPage: t.exposeBoolean("hasPreviousPage", {
+        description: "Whether there are items before this page.",
+      }),
+      startCursor: t.exposeString("startCursor", {
+        description: "The cursor of the first item on this page.",
+        nullable: true,
+      }),
+      endCursor: t.exposeString("endCursor", {
+        description: "The cursor of the last item on this page.",
+        nullable: true,
+      }),
+    }),
+  });
+
+const VideoEdgeType = builder
+  .objectRef<VideoConnection["edges"][number]>("VideoEdge")
+  .implement({
+    description: "One video on a page.",
+    fields: (t) => ({
+      node: t.field({
+        description: "The video.",
+        type: VideoType,
+        resolve: (edge) => edge.node,
+      }),
+      cursor: t.exposeString("cursor", {
+        description: "Pass this as `after` to get the videos that follow.",
+      }),
+    }),
+  });
+
+const VideoConnectionType = builder
+  .objectRef<VideoConnection>("VideoConnection")
+  .implement({
+    description: "A page of videos.",
+    fields: (t) => ({
+      edges: t.field({
+        description: "The videos on this page, each with its cursor.",
+        type: [VideoEdgeType],
+        resolve: (page) => page.edges,
+      }),
+      pageInfo: t.field({
+        description: "Where this page is in the list.",
+        type: PageInfoType,
+        resolve: (page) => page.pageInfo,
+      }),
+      totalCount: t.exposeInt("totalCount", {
+        description: "How many videos the whole list has.",
+      }),
+    }),
+  });
+
+const useConnection =
+  "Use `videosConnection`, which can page through all of them.";
+
+GuestType.implement({
+  description: "Someone who has been in a video.",
+  interfaces: [NodeType],
+  fields: (t) => ({
+    slug: t.exposeString("id", {
+      description: "The last part of the guest's URL, such as `mike-amundsen`.",
+    }),
+    name: t.exposeString("name", { description: "The guest's full name." }),
+    videoCount: t.int({
+      description: "How many videos this guest is in.",
+      resolve: (guest) => guest.videos.length,
+    }),
+    videosConnection: t.field({
+      description: `This guest's videos, newest first, a page at a time. \`first\` is at most ${MAX_FIRST}.`,
+      type: VideoConnectionType,
+      args: {
+        first: t.arg.int({ defaultValue: 10 }),
+        after: t.arg.string(),
+      },
+      resolve: (guest, { first, after }, { db }) =>
+        connection(db.videosByGuest.get(guest.id)!, first, after),
+    }),
+    videos: t.field({
+      description: `This guest's videos, newest first. \`first\` is at most ${MAX_FIRST}.`,
+      deprecationReason: useConnection,
+      type: [VideoType],
+      args: { first: t.arg.int({ defaultValue: 10 }) },
+      resolve: (guest, { first }, { db }) =>
+        db.videosByGuest.get(guest.id)!.slice(0, page(first)),
+    }),
+  }),
+});
+
+VideoType.implement({
+  description: "One video of the channel.",
+  interfaces: [NodeType],
+  fields: (t) => ({
+    slug: t.exposeString("id", {
+      description: "The last part of the video's URL.",
+    }),
+    title: t.exposeString("title", { description: "The video's title." }),
+    publishedOn: t.field({
+      description: "The day the video was published.",
+      type: "LocalDate",
+      resolve: (video) => video.date,
+    }),
+    date: t.exposeString("date", {
+      description: "Publication date, YYYY-MM-DD.",
+      deprecationReason: "Use `publishedOn`, which is a `LocalDate`.",
+    }),
+    url: t.exposeString("url", {
+      description: "The video's page on gettingapistowork.dev.",
+    }),
+    guests: t.field({
+      description: "The guests in this video.",
+      type: [GuestType],
+      resolve: (video, _args, { db }) =>
+        video.guests.map((id) => db.guestById.get(id)!),
+    }),
+  }),
+});
+
+builder.queryType({
+  description:
+    "Getting APIs to Work, the YouTube channel by Erik Wilde.\nData: https://gettingapistowork.dev/data/ (CC BY 4.0)",
+  fields: (t) => ({
+    node: t.field({
+      description: "Any object by its `id`.",
+      type: NodeType,
+      nullable: true,
+      args: { id: t.arg.id({ required: true }) },
+      resolve: (_, { id }, { db }) => db.node(id),
+    }),
+    stats: t.field({
+      description: "Numbers about the whole channel.",
+      type: StatsType,
+      resolve: (_, _args, { db }) => ({
+        videos: db.videos.length,
+        guests: db.guests.length,
+      }),
+    }),
+    guest: t.field({
+      description:
+        "One guest by the slug in their URL, such as `mike-amundsen`, or by `id`.",
+      type: GuestType,
+      nullable: true,
+      args: { id: t.arg.id({ required: true }) },
+      resolve: (_, { id }, { db }) => db.guest(id),
+    }),
+    videosConnection: t.field({
+      description: `Videos, newest first, a page at a time. \`search\` matches words in the title. \`first\` is at most ${MAX_FIRST}.`,
+      type: VideoConnectionType,
+      args: {
+        search: t.arg.string(),
+        first: t.arg.int({ defaultValue: 10 }),
+        after: t.arg.string(),
+      },
+      resolve: (_, { search, first, after }, { db }) =>
+        connection(matching(db.videos, search), first, after),
+    }),
+    videos: t.field({
+      description: `Videos, newest first. \`search\` matches words in the title. \`first\` is at most ${MAX_FIRST}.`,
+      deprecationReason: useConnection,
+      type: [VideoType],
+      args: { search: t.arg.string(), first: t.arg.int({ defaultValue: 10 }) },
+      resolve: (_, { search, first }, { db }) =>
+        matching(db.videos, search).slice(0, page(first)),
+    }),
+  }),
+});
+
+// Printed in the order written here, not sorted by name.
+export const schema = builder.toSchema({ sortSchema: false });
+
+export function createServer(load: () => Promise<Data>) {
   const db = cached(async () => index(await load()));
 
   return createYoga<{}, Context>({
-    // One resolver per field that is not simply a property of its parent.
-    // Each gets the parent object, the arguments and the context.
-    schema: createSchema<Context>({
-      typeDefs: sdl,
-      resolvers: {
-        Query: {
-          node: (_, { id }: { id: string }, { db }) => db.node(id),
-          stats: (_, _args, { db }) => ({
-            videos: db.videos.length,
-            guests: db.guests.length,
-          }),
-          guest: (_, { id }: { id: string }, { db }) => db.guest(id),
-          videosConnection: (
-            _,
-            { search, first, after }: {
-              search?: string;
-              first?: number;
-              after?: string;
-            },
-            { db },
-          ) => connection(matching(db.videos, search), first, after),
-          videos: (
-            _,
-            { search, first }: { search?: string; first?: number },
-            { db },
-          ) => matching(db.videos, search).slice(0, page(first)),
-        },
-        Guest: {
-          id: globalId,
-          slug: (guest: Guest) => guest.id,
-          videoCount: (guest: Guest) => guest.videos.length,
-          videosConnection: (
-            guest: Guest,
-            { first, after }: { first?: number; after?: string },
-            { db },
-          ) => connection(db.videosByGuest.get(guest.id)!, first, after),
-          videos: (guest: Guest, { first }: { first?: number }, { db }) =>
-            db.videosByGuest.get(guest.id)!.slice(0, page(first)),
-        },
-        Video: {
-          id: globalId,
-          slug: (video: Video) => video.id,
-          publishedOn: (video: Video) => video.date,
-          guests: (video: Video, _args, { db }) =>
-            video.guests.map((id) => db.guestById.get(id)),
-        },
-        LocalDate: LocalDateResolver,
-      },
-    }),
+    schema,
     context: async () => ({ db: await db() }),
     plugins: [
       {

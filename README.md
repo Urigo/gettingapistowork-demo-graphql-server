@@ -12,9 +12,11 @@ A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videosConnecti
 
 | File | What it is |
 | --- | --- |
-| `schema.graphql` | The contract: types and fields |
 | `server.ts` | The server: schema, resolvers, limits |
+| `schema.graphql` | The contract: types and fields, printed from `server.ts` |
 | `main.ts` | The Cloudflare Worker around the server |
+| `print-schema.ts` | Prints `schema.graphql` |
+| `codegen.ts` | What is generated from the schema: types for the tests |
 | `server.test.ts` | Tests, run in Node |
 
 ## Requirements
@@ -24,8 +26,8 @@ A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videosConnecti
 ## Steps
 
 1. **The data.** The site publishes everything as one JSON file under CC BY 4.0: https://gettingapistowork.dev/data/gettingapistowork.json. It is the only input this demo needs, and it is open. The server loads it, keeps it in memory and fetches it again after five minutes; `DATA_URL` in `wrangler.toml` points at it.
-2. **The schema.** Read `schema.graphql`. Descriptions in quotes become documentation in the playground.
-3. **The server.** Read `server.ts`. [graphql-js](https://graphql.org/graphql-js/) parses, validates and executes the queries. [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) is the HTTP part: it reads the request, answers as the [GraphQL over HTTP](https://graphql.github.io/graphql-over-http/draft/) spec says, and serves the playground. The resolvers are one function per field, grouped by type.
+2. **The schema.** Read `schema.graphql`. Descriptions in quotes become documentation in the playground. The file is not written by hand: the schema is written as code in `server.ts`, next to its resolvers, with [Pothos](https://pothos-graphql.dev/), and `npm run schema` prints it. A test fails if the two differ.
+3. **The server.** Read `server.ts`. [graphql-js](https://graphql.org/graphql-js/) parses, validates and executes the queries. [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) is the HTTP part: it reads the request, answers as the [GraphQL over HTTP](https://graphql.github.io/graphql-over-http/draft/) spec says, and serves the playground. Each field is declared once, with its type, its arguments and its resolver together, and TypeScript checks that they fit. Change a field, run `npm run schema`, and `npm run typecheck` lists every resolver and every test that no longer fits.
 4. **Run it.**
    ```
    npm install
@@ -64,7 +66,7 @@ The schema follows the conventions that GraphQL clients and tools expect:
 
 ## Changing the schema
 
-A client that works today should work tomorrow. So a field is not renamed or retyped: the new field is added and the old one is marked `@deprecated`, the way `Video.date` and the `videos` lists are here. On a pull request, CI runs [GraphQL Inspector](https://the-guild.dev/graphql/inspector) and fails if `schema.graphql` changed in a way that would break a client.
+A client that works today should work tomorrow. So a field is not renamed or retyped: the new field is added and the old one is marked `@deprecated`, the way `Video.date` and the `videos` lists are here. On a pull request, CI runs [GraphQL Inspector](https://the-guild.dev/graphql/inspector) and fails if the printed `schema.graphql` changed in a way that would break a client.
 
 ## What it leaves out
 
