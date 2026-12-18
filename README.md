@@ -50,9 +50,13 @@ A GraphQL endpoint with three entry points, `stats`, `guest(id)` and `videos(sea
 
 A video has guests and a guest has videos, so a short query can ask for a very long answer. Two limits in `server.ts` stop that: `first` is at most 50, and a query can be at most 6 levels deep. A deeper query is refused before it runs.
 
+## Changing the schema
+
+A client that works today should work tomorrow. So a field is not renamed or retyped: the new field is added and the old one is marked `@deprecated`. On a pull request, CI runs [GraphQL Inspector](https://the-guild.dev/graphql/inspector) and fails if `schema.graphql` changed in a way that would break a client.
+
 ## What it leaves out
 
-Authentication, caching, schema versions, federation. The [full API](https://github.com/dret/gettingapistowork-api) has some of these.
+Authentication, caching, federation, and a limit on how many fields one query may select. The [full API](https://github.com/dret/gettingapistowork-api) has some of these.
 
 ## License
 
