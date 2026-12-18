@@ -60,6 +60,7 @@ The schema follows the conventions that GraphQL clients and tools expect:
 - **Every object has a global `id`**, and `node(id:)` fetches any object again by it ([Global Object Identification](https://graphql.org/learn/global-object-identification/)). A guest and a video can have the same slug, so the `id` is not the slug. The slug is in `slug`, and `guest(id:)` takes either.
 - **Lists that can grow are connections** ([Cursor Connections](https://relay.dev/graphql/connections.htm)): `videosConnection` returns a page of `edges`, a `totalCount`, and a `pageInfo` with the cursor to pass as `after` for the next page.
 - **Everything has a description**, and the `LocalDate` scalar links to its specification with `@specifiedBy`.
+- **Answers to GET requests carry `cache-control`**, so a browser or a CDN can keep them for five minutes, as long as the server keeps the data itself.
 
 ## Changing the schema
 
@@ -67,7 +68,7 @@ A client that works today should work tomorrow. So a field is not renamed or ret
 
 ## What it leaves out
 
-Authentication, caching, federation, and a limit on how many fields one query may select. The [full API](https://github.com/dret/gettingapistowork-api) has some of these.
+Authentication, federation, and persisted operations: this server answers any query that passes the limits, which is what a playground needs. An API with known clients would accept only the queries those clients were built with. The [full API](https://github.com/dret/gettingapistowork-api) has some of these.
 
 ## License
 

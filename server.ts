@@ -203,6 +203,16 @@ const maxLists: ValidationRule = (context) => {
   };
 };
 
+// Answers to GET can be kept by a browser or a CDN for as long as the server
+// keeps the data itself.
+const cacheGet: Plugin = {
+  onResponse({ request, response }) {
+    if (request.method === "GET" && response.ok) {
+      response.headers.set("cache-control", "public, max-age=300");
+    }
+  },
+};
+
 export function createServer(sdl: string, load: () => Promise<Data>) {
   const db = cached(async () => index(await load()));
 
@@ -261,6 +271,7 @@ export function createServer(sdl: string, load: () => Promise<Data>) {
       {
         onValidate: ({ addValidationRule }) => addValidationRule(maxLists),
       } satisfies Plugin,
+      cacheGet,
     ],
     // Warnings and errors only. Cloudflare already logs every request.
     logging: "warn",

@@ -174,6 +174,13 @@ test("GET takes variables", async () => {
   assert.deepEqual(await response.json(), { data: { guest: { name: "Mike Amundsen" } } });
 });
 
+test("an answer to GET can be cached, an answer to POST is not marked", async () => {
+  const url = new URL("http://localhost/graphql");
+  url.searchParams.set("query", "{ stats { videos } }");
+  assert.equal((await server.fetch(url)).headers.get("cache-control"), "public, max-age=300");
+  assert.equal((await post('{"query":"{ stats { videos } }"}')).headers.get("cache-control"), null);
+});
+
 test("a browser gets GraphiQL", async () => {
   const response = await server.fetch("http://localhost/graphql", { headers: { accept: "text/html" } });
   assert.match(await response.text(), /GraphQL demo \| Getting APIs to Work/);
