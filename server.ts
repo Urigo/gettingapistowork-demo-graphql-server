@@ -1,7 +1,8 @@
 // A GraphQL server in one file: a schema, resolvers and a fetch handler
-// (Request in, Response out) over a JSON data file. graphql-js parses,
-// validates and executes the queries. GraphQL Yoga is the HTTP part: it reads
-// the request, answers as the GraphQL over HTTP spec says and serves GraphiQL.
+// (Request in, Response out) over a JSON data file. The schema is this file's
+// TypeScript types and functions, read by Grats. graphql-js parses, validates
+// and executes the queries. GraphQL Yoga is the HTTP part: it reads the
+// request, answers as the GraphQL over HTTP spec says and serves GraphiQL.
 import {
   getNamedType,
   getNullableType,
@@ -15,27 +16,159 @@ import {
   type ValidationRule,
 } from "graphql";
 import { LocalDateResolver } from "graphql-scalars";
-import { createSchema, createYoga, type Plugin } from "graphql-yoga";
+import { createYoga, type Plugin } from "graphql-yoga";
+import type { ID, Int } from "grats";
+import { getSchema } from "./schema.ts";
 
-// The rows of the data file. `id` is the slug in the row's URL.
-export type Video = {
-  __typename: "Video";
+/**
+ * A date without a time, YYYY-MM-DD.
+ * @gqlScalar
+ * @gqlAnnotate specifiedBy(url: "https://scalars.graphql.org/andimarek/local-date.html")
+ */
+export type LocalDate = string;
+
+// The types below are the rows of the data file and the GraphQL types at
+// once. Grats reads the comments: a property marked `@gqlField` is a field.
+// `id` is not marked: in the data it is the slug, and the GraphQL `id` is the
+// global id that the `id` function further down returns.
+
+/**
+ * An object that `node(id:)` can fetch again by its `id`.
+ * @gqlInterface
+ */
+export interface Node {
+  __typename: "Video" | "Guest";
   id: string;
+}
+
+/**
+ * One video of the channel.
+ * @gqlType
+ */
+export interface Video extends Node {
+  __typename: "Video";
+  /**
+   * The video's title.
+   * @gqlField
+   */
   title: string;
+  /**
+   * Publication date, YYYY-MM-DD.
+   * @gqlField
+   * @deprecated Use `publishedOn`, which is a `LocalDate`.
+   */
   date: string;
+  /**
+   * The video's page on gettingapistowork.dev.
+   * @gqlField
+   */
   url: string;
   guests: string[];
-};
-export type Guest = {
+}
+
+/**
+ * Someone who has been in a video.
+ * @gqlType
+ */
+export interface Guest extends Node {
   __typename: "Guest";
-  id: string;
+  /**
+   * The guest's full name.
+   * @gqlField
+   */
   name: string;
   videos: string[];
+}
+
+/**
+ * Numbers about the whole channel.
+ * @gqlType
+ */
+type Stats = {
+  /**
+   * How many videos there are.
+   * @gqlField
+   */
+  videos: Int;
+  /**
+   * How many guests there are.
+   * @gqlField
+   */
+  guests: Int;
 };
+
+/**
+ * A page of videos.
+ * @gqlType
+ */
+type VideoConnection = {
+  /**
+   * The videos on this page, each with its cursor.
+   * @gqlField
+   */
+  edges: VideoEdge[];
+  /**
+   * Where this page is in the list.
+   * @gqlField
+   */
+  pageInfo: PageInfo;
+  /**
+   * How many videos the whole list has.
+   * @gqlField
+   */
+  totalCount: Int;
+};
+
+/**
+ * One video on a page.
+ * @gqlType
+ */
+type VideoEdge = {
+  /**
+   * The video.
+   * @gqlField
+   */
+  node: Video;
+  /**
+   * Pass this as `after` to get the videos that follow.
+   * @gqlField
+   */
+  cursor: string;
+};
+
+/**
+ * Where a page is in its list.
+ * @gqlType
+ */
+type PageInfo = {
+  /**
+   * Whether there are more items after this page.
+   * @gqlField
+   */
+  hasNextPage: boolean;
+  /**
+   * Whether there are items before this page.
+   * @gqlField
+   */
+  hasPreviousPage: boolean;
+  /**
+   * The cursor of the first item on this page.
+   * @gqlField
+   */
+  startCursor: string | null;
+  /**
+   * The cursor of the last item on this page.
+   * @gqlField
+   */
+  endCursor: string | null;
+};
+
 export type Data = {
   videos: Omit<Video, "__typename">[];
   guests: Omit<Guest, "__typename">[];
 };
+
+/** @gqlContext */
 export type Context = { db: ReturnType<typeof index> };
 
 // The limits. A video has guests and a guest has videos, so without them a
@@ -49,7 +182,7 @@ const page = (first?: number | null) =>
 
 // Global ids. A guest and a video can have the same slug, so an id is the
 // type and the slug together, and `node(id:)` can find any object by it.
-export const globalId = (object: Video | Guest) =>
+export const globalId = (object: Node) =>
   btoa(`${object.__typename}:${object.id}`);
 
 function fromGlobalId(id: string) {
@@ -213,58 +346,149 @@ const cacheGet: Plugin = {
   },
 };
 
-export function createServer(sdl: string, load: () => Promise<Data>) {
+// The resolvers. Grats reads their TypeScript types: the first parameter is
+// the parent, a `Context` parameter gets the context, and every other
+// parameter is a GraphQL argument. `npm run schema` writes schema.graphql and
+// the executable schema from them, so there is no second copy to keep in step.
+
+/**
+ * Getting APIs to Work, the YouTube channel by Erik Wilde.
+ * Data: https://gettingapistowork.dev/data/ (CC BY 4.0)
+ * @gqlType
+ */
+export type Query = unknown;
+
+/**
+ * Any object by its `id`.
+ * @gqlQueryField
+ */
+export function node(id: ID, { db }: Context): Node | null {
+  return db.node(id) ?? null;
+}
+
+/**
+ * Numbers about the whole channel.
+ * @gqlQueryField
+ */
+export function stats({ db }: Context): Stats {
+  return { videos: db.videos.length, guests: db.guests.length };
+}
+
+/**
+ * One guest by the slug in their URL, such as `mike-amundsen`, or by `id`.
+ * @gqlQueryField
+ */
+export function guest(id: ID, { db }: Context): Guest | null {
+  return db.guest(id) ?? null;
+}
+
+/**
+ * Videos, newest first, a page at a time. `search` matches words in the title. `first` is at most 50.
+ * @gqlQueryField
+ */
+export function videosConnection(
+  { db }: Context,
+  search?: string | null,
+  first: Int | null = 10,
+  after?: string | null,
+): VideoConnection {
+  return connection(matching(db.videos, search), first, after);
+}
+
+/**
+ * Videos, newest first. `search` matches words in the title. `first` is at most 50.
+ * @gqlQueryField
+ * @deprecated Use `videosConnection`, which can page through all of them.
+ */
+export function videos(
+  { db }: Context,
+  search?: string | null,
+  first: Int | null = 10,
+): Video[] {
+  return matching(db.videos, search).slice(0, page(first));
+}
+
+/**
+ * Unique across all types. Treat it as opaque.
+ * @gqlField
+ */
+export function id(node: Node): ID {
+  return globalId(node);
+}
+
+/**
+ * The last part of the guest's URL, such as `mike-amundsen`.
+ * @gqlField slug
+ */
+export function guestSlug(guest: Guest): string {
+  return guest.id;
+}
+
+/**
+ * How many videos this guest is in.
+ * @gqlField
+ */
+export function videoCount(guest: Guest): Int {
+  return guest.videos.length;
+}
+
+/**
+ * This guest's videos, newest first, a page at a time. `first` is at most 50.
+ * @gqlField videosConnection
+ */
+export function guestVideosConnection(
+  guest: Guest,
+  { db }: Context,
+  first: Int | null = 10,
+  after?: string | null,
+): VideoConnection {
+  return connection(db.videosByGuest.get(guest.id)!, first, after);
+}
+
+/**
+ * This guest's videos, newest first. `first` is at most 50.
+ * @gqlField videos
+ * @deprecated Use `videosConnection`, which can page through all of them.
+ */
+export function guestVideos(
+  guest: Guest,
+  { db }: Context,
+  first: Int | null = 10,
+): Video[] {
+  return db.videosByGuest.get(guest.id)!.slice(0, page(first));
+}
+
+/**
+ * The last part of the video's URL.
+ * @gqlField slug
+ */
+export function videoSlug(video: Video): string {
+  return video.id;
+}
+
+/**
+ * The day the video was published.
+ * @gqlField
+ */
+export function publishedOn(video: Video): LocalDate {
+  return video.date;
+}
+
+/**
+ * The guests in this video.
+ * @gqlField guests
+ */
+export function videoGuests(video: Video, { db }: Context): Guest[] {
+  return video.guests.map((id) => db.guestById.get(id)!);
+}
+
+export function createServer(load: () => Promise<Data>) {
   const db = cached(async () => index(await load()));
 
   return createYoga<{}, Context>({
-    // One resolver per field that is not simply a property of its parent.
-    // Each gets the parent object, the arguments and the context.
-    schema: createSchema<Context>({
-      typeDefs: sdl,
-      resolvers: {
-        Query: {
-          node: (_, { id }: { id: string }, { db }) => db.node(id),
-          stats: (_, _args, { db }) => ({
-            videos: db.videos.length,
-            guests: db.guests.length,
-          }),
-          guest: (_, { id }: { id: string }, { db }) => db.guest(id),
-          videosConnection: (
-            _,
-            { search, first, after }: {
-              search?: string;
-              first?: number;
-              after?: string;
-            },
-            { db },
-          ) => connection(matching(db.videos, search), first, after),
-          videos: (
-            _,
-            { search, first }: { search?: string; first?: number },
-            { db },
-          ) => matching(db.videos, search).slice(0, page(first)),
-        },
-        Guest: {
-          id: globalId,
-          slug: (guest: Guest) => guest.id,
-          videoCount: (guest: Guest) => guest.videos.length,
-          videosConnection: (
-            guest: Guest,
-            { first, after }: { first?: number; after?: string },
-            { db },
-          ) => connection(db.videosByGuest.get(guest.id)!, first, after),
-          videos: (guest: Guest, { first }: { first?: number }, { db }) =>
-            db.videosByGuest.get(guest.id)!.slice(0, page(first)),
-        },
-        Video: {
-          id: globalId,
-          slug: (video: Video) => video.id,
-          publishedOn: (video: Video) => video.date,
-          guests: (video: Video, _args, { db }) =>
-            video.guests.map((id) => db.guestById.get(id)),
-        },
-        LocalDate: LocalDateResolver,
-      },
+    // LocalDate is only ever an output here, so it only needs checking on the way out.
+    schema: getSchema({
+      scalars: { LocalDate: { serialize: LocalDateResolver.serialize } },
     }),
     context: async () => ({ db: await db() }),
     plugins: [

@@ -12,20 +12,21 @@ A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videosConnecti
 
 | File | What it is |
 | --- | --- |
-| `schema.graphql` | The contract: types and fields |
-| `server.ts` | The server: schema, resolvers, limits |
+| `server.ts` | The server: types, resolvers, limits |
+| `schema.graphql` | The contract: types and fields, written by Grats from `server.ts` |
 | `main.ts` | The Cloudflare Worker around the server |
+| `codegen.ts` | What is generated from the schema: types for the tests |
 | `server.test.ts` | Tests, run in Node |
 
 ## Requirements
 
-[Node.js](https://nodejs.org/) 22.19 or later. A free Cloudflare account for step 5 only.
+[Node.js](https://nodejs.org/) 22.19 or later, and 24 at most: Grats does not run on newer versions yet. A free Cloudflare account for step 5 only.
 
 ## Steps
 
 1. **The data.** The site publishes everything as one JSON file under CC BY 4.0: https://gettingapistowork.dev/data/gettingapistowork.json. It is the only input this demo needs, and it is open. The server loads it, keeps it in memory and fetches it again after five minutes; `DATA_URL` in `wrangler.toml` points at it.
-2. **The schema.** Read `schema.graphql`. Descriptions in quotes become documentation in the playground.
-3. **The server.** Read `server.ts`. [graphql-js](https://graphql.org/graphql-js/) parses, validates and executes the queries. [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) is the HTTP part: it reads the request, answers as the [GraphQL over HTTP](https://graphql.github.io/graphql-over-http/draft/) spec says, and serves the playground. The resolvers are one function per field, grouped by type.
+2. **The schema.** Read `schema.graphql`. Descriptions in quotes become documentation in the playground. The file is not written by hand: [Grats](https://grats.capt.dev/) reads the TypeScript types and functions in `server.ts` that carry a `@gql` comment and writes it, together with the executable schema in `schema.ts`. `npm run schema` runs it, and so do `npm install`, `npm run dev`, `npm test` and `npm run typecheck`.
+3. **The server.** Read `server.ts`. [graphql-js](https://graphql.org/graphql-js/) parses, validates and executes the queries. [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) is the HTTP part: it reads the request, answers as the [GraphQL over HTTP](https://graphql.github.io/graphql-over-http/draft/) spec says, and serves the playground. A resolver is a plain TypeScript function. Its parameter and return types are the GraphQL types, so there is one definition of each and nothing to keep in step. Grats refuses a type it cannot express in GraphQL, and `npm run typecheck` lists every resolver and every test that no longer fits.
 4. **Run it.**
    ```
    npm install

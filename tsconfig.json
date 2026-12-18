@@ -1,4 +1,8 @@
 {
+  "grats": {
+    "nullableByDefault": false,
+    "importModuleSpecifierEnding": ".ts"
+  },
   "compilerOptions": {
     "target": "es2023",
     "module": "nodenext",
@@ -6,6 +10,9 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
-    "types": ["node", "@cloudflare/workers-types"]
+    "types": [
+      "node",
+      "@cloudflare/workers-types"
+    ]
   }
 }

@@ -6,7 +6,13 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test server.test.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "schema": "grats && graphql-codegen",
+    "prepare": "npm run schema",
+    "predev": "npm run schema",
+    "pretest": "npm run schema",
+    "pretypecheck": "npm run schema",
+    "predeploy": "npm run schema"
   },
   "dependencies": {
     "graphql": "^17.1.0",
@@ -15,12 +21,21 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
+    "@graphql-codegen/cli": "^8.0.0",
+    "@graphql-codegen/client-preset": "^7.0.1",
     "@graphql-inspector/cli": "^8.0.1",
+    "@graphql-typed-document-node/core": "^3.3.0",
     "@types/node": "^26.6.12",
+    "grats": "^0.0.37",
     "typescript": "^7.1.2",
     "wrangler": "^4.176.0"
   },
   "engines": {
-    "node": ">=22.19"
+    "node": ">=22.19 <25"
+  },
+  "overrides": {
+    "grats": {
+      "graphql": "$graphql"
+    }
   }
 }

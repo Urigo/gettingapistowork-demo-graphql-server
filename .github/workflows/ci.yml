@@ -20,6 +20,8 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      # `npm ci` ran Grats. schema.graphql must be what it wrote.
+      - run: git diff --exit-code schema.graphql
       - run: npm run typecheck
       - run: npm test
       # Fails when a change to schema.graphql would break a client:
