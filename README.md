@@ -15,6 +15,7 @@ A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videosConnecti
 | `schema.graphql` | The contract: types and fields |
 | `server.ts` | The server: schema, resolvers, limits |
 | `main.ts` | The Cloudflare Worker around the server |
+| `codegen.ts` | What is generated from the schema: types |
 | `server.test.ts` | Tests, run in Node |
 
 ## Requirements
@@ -25,7 +26,7 @@ A GraphQL endpoint with four entry points, `stats`, `guest(id)`, `videosConnecti
 
 1. **The data.** The site publishes everything as one JSON file under CC BY 4.0: https://gettingapistowork.dev/data/gettingapistowork.json. It is the only input this demo needs, and it is open. The server loads it, keeps it in memory and fetches it again after five minutes; `DATA_URL` in `wrangler.toml` points at it.
 2. **The schema.** Read `schema.graphql`. Descriptions in quotes become documentation in the playground.
-3. **The server.** Read `server.ts`. [graphql-js](https://graphql.org/graphql-js/) parses, validates and executes the queries. [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) is the HTTP part: it reads the request, answers as the [GraphQL over HTTP](https://graphql.github.io/graphql-over-http/draft/) spec says, and serves the playground. The resolvers are one function per field, grouped by type.
+3. **The server.** Read `server.ts`. [graphql-js](https://graphql.org/graphql-js/) parses, validates and executes the queries. [GraphQL Yoga](https://the-guild.dev/graphql/yoga-server) is the HTTP part: it reads the request, answers as the [GraphQL over HTTP](https://graphql.github.io/graphql-over-http/draft/) spec says, and serves the playground. The resolvers are one function per field, grouped by type. Their types are not written by hand: [GraphQL Code Generator](https://the-guild.dev/graphql/codegen) writes them from `schema.graphql` into `generated/`, on `npm install` and before every `npm run dev`, `npm test` and `npm run typecheck`. Change the schema and `npm run typecheck` lists every resolver and every test that no longer fits.
 4. **Run it.**
    ```
    npm install

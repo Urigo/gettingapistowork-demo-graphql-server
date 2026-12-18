@@ -16,6 +16,7 @@ import {
 } from "graphql";
 import { LocalDateResolver } from "graphql-scalars";
 import { createSchema, createYoga, type Plugin } from "graphql-yoga";
+import type { Resolvers } from "./generated/resolvers.ts";
 
 // The rows of the data file. `id` is the slug in the row's URL.
 export type Video = {
@@ -216,56 +217,44 @@ const cacheGet: Plugin = {
 export function createServer(sdl: string, load: () => Promise<Data>) {
   const db = cached(async () => index(await load()));
 
+  // One resolver per field that is not simply a property of its parent. Each
+  // gets the parent object, the arguments and the context. `Resolvers` is
+  // generated from schema.graphql, so a resolver for a field that is not in
+  // the schema, or one that returns the wrong thing, does not compile.
+  const resolvers: Resolvers = {
+    Query: {
+      node: (_, { id }, { db }) => db.node(id) ?? null,
+      stats: (_, _args, { db }) => ({
+        videos: db.videos.length,
+        guests: db.guests.length,
+      }),
+      guest: (_, { id }, { db }) => db.guest(id) ?? null,
+      videosConnection: (_, { search, first, after }, { db }) =>
+        connection(matching(db.videos, search), first, after),
+      videos: (_, { search, first }, { db }) =>
+        matching(db.videos, search).slice(0, page(first)),
+    },
+    Guest: {
+      id: globalId,
+      slug: (guest) => guest.id,
+      videoCount: (guest) => guest.videos.length,
+      videosConnection: (guest, { first, after }, { db }) =>
+        connection(db.videosByGuest.get(guest.id)!, first, after),
+      videos: (guest, { first }, { db }) =>
+        db.videosByGuest.get(guest.id)!.slice(0, page(first)),
+    },
+    Video: {
+      id: globalId,
+      slug: (video) => video.id,
+      publishedOn: (video) => video.date,
+      guests: (video, _args, { db }) =>
+        video.guests.map((id) => db.guestById.get(id)!),
+    },
+    LocalDate: LocalDateResolver,
+  };
+
   return createYoga<{}, Context>({
-    // One resolver per field that is not simply a property of its parent.
-    // Each gets the parent object, the arguments and the context.
-    schema: createSchema<Context>({
-      typeDefs: sdl,
-      resolvers: {
-        Query: {
-          node: (_, { id }: { id: string }, { db }) => db.node(id),
-          stats: (_, _args, { db }) => ({
-            videos: db.videos.length,
-            guests: db.guests.length,
-          }),
-          guest: (_, { id }: { id: string }, { db }) => db.guest(id),
-          videosConnection: (
-            _,
-            { search, first, after }: {
-              search?: string;
-              first?: number;
-              after?: string;
-            },
-            { db },
-          ) => connection(matching(db.videos, search), first, after),
-          videos: (
-            _,
-            { search, first }: { search?: string; first?: number },
-            { db },
-          ) => matching(db.videos, search).slice(0, page(first)),
-        },
-        Guest: {
-          id: globalId,
-          slug: (guest: Guest) => guest.id,
-          videoCount: (guest: Guest) => guest.videos.length,
-          videosConnection: (
-            guest: Guest,
-            { first, after }: { first?: number; after?: string },
-            { db },
-          ) => connection(db.videosByGuest.get(guest.id)!, first, after),
-          videos: (guest: Guest, { first }: { first?: number }, { db }) =>
-            db.videosByGuest.get(guest.id)!.slice(0, page(first)),
-        },
-        Video: {
-          id: globalId,
-          slug: (video: Video) => video.id,
-          publishedOn: (video: Video) => video.date,
-          guests: (video: Video, _args, { db }) =>
-            video.guests.map((id) => db.guestById.get(id)),
-        },
-        LocalDate: LocalDateResolver,
-      },
-    }),
+    schema: createSchema<Context>({ typeDefs: sdl, resolvers }),
     context: async () => ({ db: await db() }),
     plugins: [
       {
