@@ -45,7 +45,7 @@ A GraphQL endpoint with three entry points, `stats`, `guest(id)` and `videos(sea
      -d '{"query":"{ stats { videos guests } }"}'
    ```
 5. **Deploy it.** `npx wrangler login`, then `npm run deploy`. The deploy gives you a `workers.dev` address. Add a custom domain in `wrangler.toml` if you have one on Cloudflare.
-6. **Test it.** `npm test` downloads the data and runs the tests in Node, without Cloudflare.
+6. **Test it.** `npm test` downloads the data and runs the tests in Node, without Cloudflare. `npm run typecheck` checks the types.
 
 ## Limits
 
