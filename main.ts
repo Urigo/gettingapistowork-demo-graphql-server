@@ -1,11 +1,10 @@
-// The Cloudflare Worker: the handler, the schema, the playground, the data.
+// The Cloudflare Worker: the server, the schema and where the data is.
 import { env } from "cloudflare:workers";
-import { createHandler } from "./server.ts";
-import playground from "./playground.html";
+import { createServer } from "./server.ts";
 import sdl from "./schema.graphql";
 
 // Built once per Worker instance, not once per request.
-const handle = createHandler(sdl, playground, async () => {
+const server = createServer(sdl, async () => {
   const response = await fetch(env.DATA_URL);
   if (!response.ok) {
     throw new Error(`${env.DATA_URL} answered ${response.status}`);
@@ -13,4 +12,4 @@ const handle = createHandler(sdl, playground, async () => {
   return response.json();
 });
 
-export default { fetch: (request: Request) => handle(request) };
+export default { fetch: server.fetch };

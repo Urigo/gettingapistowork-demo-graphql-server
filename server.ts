@@ -1,17 +1,14 @@
 // A GraphQL server in one file: a schema, resolvers and a fetch handler
 // (Request in, Response out) over a JSON data file. graphql-js parses,
-// validates and executes the queries. Everything else is plain code.
-import { makeExecutableSchema } from "@graphql-tools/schema";
+// validates and executes the queries. GraphQL Yoga is the HTTP part: it reads
+// the request, answers as the GraphQL over HTTP spec says and serves GraphiQL.
 import {
-  execute,
   GraphQLError,
   Kind,
-  parse,
   type SelectionSetNode,
-  specifiedRules,
-  validate,
   type ValidationRule,
 } from "graphql";
+import { createSchema, createYoga, type Plugin } from "graphql-yoga";
 
 export type Video = {
   id: string;
@@ -24,8 +21,8 @@ export type Guest = { id: string; name: string; videos: string[] };
 export type Data = { videos: Video[]; guests: Guest[] };
 export type Context = { db: ReturnType<typeof index> };
 
-// A video has guests and a guest has videos, so without a limit a short query
-// can ask for a very long answer.
+// The limits. A video has guests and a guest has videos, so without them a
+// short query can ask for a very long answer.
 const MAX_FIRST = 50;
 const MAX_DEPTH = 6;
 
@@ -46,6 +43,26 @@ function index(data: Data) {
         return [g.id, videos.filter((v) => ids.has(v.id))];
       }),
     ),
+  };
+}
+
+// Keeps what `load` returned for five minutes. A failed load is not kept: the
+// next request tries again, and a failed refresh keeps the last good copy.
+function cached<T>(load: () => Promise<T>, maxAge = 5 * 60_000) {
+  let value: Promise<T> | undefined;
+  let loadedAt = 0;
+  return () => {
+    if (!value || Date.now() - loadedAt > maxAge) {
+      const previous = value;
+      const next = load().catch((error) => {
+        if (previous) return previous;
+        if (value === next) value = undefined;
+        throw error;
+      });
+      value = next;
+      loadedAt = Date.now();
+    }
+    return value;
   };
 }
 
@@ -84,123 +101,63 @@ const maxDepth: ValidationRule = (context) => {
   };
 };
 
-// Keeps what `load` returned for five minutes. A failed load is not kept: the
-// next request tries again, and a failed refresh keeps the last good copy.
-function cached<T>(load: () => Promise<T>, maxAge = 5 * 60_000) {
-  let value: Promise<T> | undefined;
-  let loadedAt = 0;
-  return () => {
-    if (!value || Date.now() - loadedAt > maxAge) {
-      const previous = value;
-      const next = load().catch((error) => {
-        if (previous) return previous;
-        if (value === next) value = undefined;
-        throw error;
-      });
-      value = next;
-      loadedAt = Date.now();
-    }
-    return value;
-  };
-}
-
-export function createHandler(
-  sdl: string,
-  playground: string,
-  load: () => Promise<Data>,
-) {
+export function createServer(sdl: string, load: () => Promise<Data>) {
   const db = cached(async () => index(await load()));
 
-  // One resolver per field that is not simply a property of its parent.
-  // Each gets the parent object, the arguments and the context.
-  const schema = makeExecutableSchema<Context>({
-    typeDefs: sdl,
-    resolvers: {
-      Query: {
-        stats: (_, _args, { db }) => ({
-          videos: db.videos.length,
-          guests: db.guests.length,
-        }),
-        guest: (_, { id }: { id: string }, { db }) => db.guestById.get(id),
-        videos: (
-          _,
-          { search, first }: { search?: string; first: number },
-          { db },
-        ) => {
-          const words = (search ?? "").toLowerCase().split(/\s+/);
-          return db.videos
-            .filter((v) =>
-              words.every((w) => v.title.toLowerCase().includes(w))
-            )
-            .slice(0, page(first));
+  return createYoga<{}, Context>({
+    // One resolver per field that is not simply a property of its parent.
+    // Each gets the parent object, the arguments and the context.
+    schema: createSchema<Context>({
+      typeDefs: sdl,
+      resolvers: {
+        Query: {
+          stats: (_, _args, { db }) => ({
+            videos: db.videos.length,
+            guests: db.guests.length,
+          }),
+          guest: (_, { id }: { id: string }, { db }) => db.guestById.get(id),
+          videos: (
+            _,
+            { search, first }: { search?: string; first: number },
+            { db },
+          ) => {
+            const words = (search ?? "").toLowerCase().split(/\s+/);
+            return db.videos
+              .filter((v) =>
+                words.every((w) => v.title.toLowerCase().includes(w))
+              )
+              .slice(0, page(first));
+          },
+        },
+        Guest: {
+          videoCount: (guest: Guest) => guest.videos.length,
+          videos: (guest: Guest, { first }: { first: number }, { db }) =>
+            db.videosByGuest.get(guest.id)!.slice(0, page(first)),
+        },
+        Video: {
+          guests: (video: Video, _args, { db }) =>
+            video.guests.map((id) => db.guestById.get(id)),
         },
       },
-      Guest: {
-        videoCount: (guest: Guest) => guest.videos.length,
-        videos: (guest: Guest, { first }: { first: number }, { db }) =>
-          db.videosByGuest.get(guest.id)!.slice(0, page(first)),
-      },
-      Video: {
-        guests: (video: Video, _args, { db }) =>
-          video.guests.map((id) => db.guestById.get(id)),
-      },
+    }),
+    context: async () => ({ db: await db() }),
+    plugins: [
+      {
+        onValidate: ({ addValidationRule }) => addValidationRule(maxDepth),
+      } satisfies Plugin,
+    ],
+    // Warnings and errors only. Cloudflare already logs every request.
+    logging: "warn",
+    graphqlEndpoint: "/graphql",
+    // A browser anywhere else is sent to GraphiQL.
+    landingPage: ({ url }) =>
+      new Response(null, {
+        status: 302,
+        headers: { location: new URL("/graphql", url).href },
+      }),
+    graphiql: {
+      title: "GraphQL demo | Getting APIs to Work",
+      defaultQuery: "{\n  stats { videos guests }\n}\n",
     },
   });
-
-  return async function handle(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.pathname !== "/graphql") {
-      return Response.redirect(new URL("/graphql", url), 302);
-    }
-
-    let body: {
-      query?: string;
-      variables?: Record<string, unknown>;
-      operationName?: string;
-    };
-    try {
-      if (request.method === "POST") body = await request.json();
-      else if (url.searchParams.has("query")) {
-        body = {
-          query: url.searchParams.get("query")!,
-          variables: JSON.parse(url.searchParams.get("variables") ?? "{}"),
-          operationName: url.searchParams.get("operationName") ?? undefined,
-        };
-      } else {
-        return new Response(playground, {
-          headers: { "content-type": "text/html; charset=utf-8" },
-        });
-      }
-    } catch {
-      return Response.json(
-        { errors: [{ message: "The request is not valid JSON." }] },
-        { status: 400, headers: { "access-control-allow-origin": "*" } },
-      );
-    }
-
-    // What `graphql()` does in one call, in three, so the depth rule can be
-    // added to the rules that graphql-js checks before it runs a query.
-    const answer = (result: object) =>
-      Response.json(result, {
-        headers: { "access-control-allow-origin": "*" },
-      });
-    let document;
-    try {
-      document = parse(body?.query ?? "");
-    } catch (error) {
-      return answer({ errors: [error] });
-    }
-    const errors = validate(schema, document, [...specifiedRules, maxDepth]);
-    if (errors.length > 0) return answer({ errors });
-
-    return answer(
-      await execute({
-        schema,
-        document,
-        variableValues: body?.variables,
-        operationName: body?.operationName,
-        contextValue: { db: await db() } satisfies Context,
-      }),
-    );
-  };
 }

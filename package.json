@@ -9,8 +9,8 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@graphql-tools/schema": "^11.0.10",
-    "graphql": "^17.1.0"
+    "graphql": "^17.1.0",
+    "graphql-yoga": "^6.2.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
