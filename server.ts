@@ -1,8 +1,8 @@
-// A GraphQL server in one file: a fetch handler (Request in, Response out)
-// over a JSON data file. graphql-js parses, validates and executes the
-// queries. Everything else is plain code.
+// A GraphQL server in one file: a schema, resolvers and a fetch handler
+// (Request in, Response out) over a JSON data file. graphql-js parses,
+// validates and executes the queries. Everything else is plain code.
+import { makeExecutableSchema } from "@graphql-tools/schema";
 import {
-  buildSchema,
   execute,
   GraphQLError,
   Kind,
@@ -13,15 +13,16 @@ import {
   type ValidationRule,
 } from "graphql";
 
-type Video = {
+export type Video = {
   id: string;
   title: string;
   date: string;
   url: string;
   guests: string[];
 };
-type Guest = { id: string; name: string; videos: string[] };
-type Data = { videos: Video[]; guests: Guest[] };
+export type Guest = { id: string; name: string; videos: string[] };
+export type Data = { videos: Video[]; guests: Guest[] };
+export type Context = { db: ReturnType<typeof index> };
 
 // A video has guests and a guest has videos, so without a limit a short query
 // can ask for a very long answer.
@@ -31,6 +32,22 @@ const MAX_DEPTH = 6;
 // `first` can be sent as null, which means "no preference".
 const page = (first?: number | null) =>
   Math.min(Math.max(first ?? 10, 0), MAX_FIRST);
+
+// Everything the resolvers look up, worked out once per data file.
+function index(data: Data) {
+  const videos = data.videos.toSorted((a, b) => b.date.localeCompare(a.date));
+  return {
+    videos,
+    guests: data.guests,
+    guestById: new Map(data.guests.map((g) => [g.id, g])),
+    videosByGuest: new Map(
+      data.guests.map((g) => {
+        const ids = new Set(g.videos);
+        return [g.id, videos.filter((v) => ids.has(v.id))];
+      }),
+    ),
+  };
+}
 
 // Rejects a query that nests fields deeper than MAX_DEPTH, before it runs.
 const maxDepth: ValidationRule = (context) => {
@@ -92,43 +109,43 @@ export function createHandler(
   playground: string,
   load: () => Promise<Data>,
 ) {
-  const schema = buildSchema(sdl);
-  const root = cached(() => load().then(rootValue));
+  const db = cached(async () => index(await load()));
 
-  // The resolvers are plain objects and functions named like the schema.
-  function rootValue(data: Data) {
-    const videos = [...data.videos].sort((a, b) =>
-      b.date.localeCompare(a.date)
-    );
-    const guestById = new Map(data.guests.map((g) => [g.id, g]));
-
-    const videoOf = (v: Video) => ({
-      ...v,
-      guests: v.guests.map((id) => guestOf(guestById.get(id)!)),
-    });
-    const guestOf = (g: Guest) => ({
-      ...g,
-      videoCount: g.videos.length,
-      videos: ({ first }: { first: number }) =>
-        videos
-          .filter((v) => g.videos.includes(v.id))
-          .slice(0, page(first))
-          .map(videoOf),
-    });
-
-    return {
-      stats: { videos: data.videos.length, guests: data.guests.length },
-      guest: ({ id }: { id: string }) =>
-        guestById.has(id) ? guestOf(guestById.get(id)!) : null,
-      videos: ({ search, first }: { search?: string; first: number }) => {
-        const words = (search ?? "").toLowerCase().split(/\s+/);
-        return videos
-          .filter((v) => words.every((w) => v.title.toLowerCase().includes(w)))
-          .slice(0, page(first))
-          .map(videoOf);
+  // One resolver per field that is not simply a property of its parent.
+  // Each gets the parent object, the arguments and the context.
+  const schema = makeExecutableSchema<Context>({
+    typeDefs: sdl,
+    resolvers: {
+      Query: {
+        stats: (_, _args, { db }) => ({
+          videos: db.videos.length,
+          guests: db.guests.length,
+        }),
+        guest: (_, { id }: { id: string }, { db }) => db.guestById.get(id),
+        videos: (
+          _,
+          { search, first }: { search?: string; first: number },
+          { db },
+        ) => {
+          const words = (search ?? "").toLowerCase().split(/\s+/);
+          return db.videos
+            .filter((v) =>
+              words.every((w) => v.title.toLowerCase().includes(w))
+            )
+            .slice(0, page(first));
+        },
       },
-    };
-  }
+      Guest: {
+        videoCount: (guest: Guest) => guest.videos.length,
+        videos: (guest: Guest, { first }: { first: number }, { db }) =>
+          db.videosByGuest.get(guest.id)!.slice(0, page(first)),
+      },
+      Video: {
+        guests: (video: Video, _args, { db }) =>
+          video.guests.map((id) => db.guestById.get(id)),
+      },
+    },
+  });
 
   return async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -182,7 +199,7 @@ export function createHandler(
         document,
         variableValues: body?.variables,
         operationName: body?.operationName,
-        rootValue: await root(),
+        contextValue: { db: await db() } satisfies Context,
       }),
     );
   };
