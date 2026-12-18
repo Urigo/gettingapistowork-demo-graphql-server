@@ -13,6 +13,13 @@ type Video = {
 type Guest = { id: string; name: string; videos: string[] };
 type Data = { videos: Video[]; guests: Guest[] };
 
+// A video has guests and a guest has videos, so without a limit a short query
+// can ask for a very long answer.
+const MAX_FIRST = 50;
+// `first` can be sent as null, which means "no preference".
+const page = (first?: number | null) =>
+  Math.min(Math.max(first ?? 10, 0), MAX_FIRST);
+
 export function createHandler(
   sdl: string,
   playground: string,
@@ -39,7 +46,7 @@ export function createHandler(
       videos: ({ first }: { first: number }) =>
         videos
           .filter((v) => g.videos.includes(v.id))
-          .slice(0, first)
+          .slice(0, page(first))
           .map(videoOf),
     });
 
@@ -51,7 +58,7 @@ export function createHandler(
         const words = (search ?? "").toLowerCase().split(/\s+/);
         return videos
           .filter((v) => words.every((w) => v.title.toLowerCase().includes(w)))
-          .slice(0, first)
+          .slice(0, page(first))
           .map(videoOf);
       },
     };
