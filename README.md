@@ -24,7 +24,7 @@ A GraphQL endpoint with three entry points, `stats`, `guest(id)` and `videos(sea
 
 ## Steps
 
-1. **The data.** The site publishes everything as one JSON file under CC BY 4.0: https://gettingapistowork.dev/data/gettingapistowork.json. It is the only input this demo needs, and it is open. The server loads it once and keeps it in memory; `DATA_URL` in `wrangler.toml` points at it.
+1. **The data.** The site publishes everything as one JSON file under CC BY 4.0: https://gettingapistowork.dev/data/gettingapistowork.json. It is the only input this demo needs, and it is open. The server loads it, keeps it in memory and fetches it again after five minutes; `DATA_URL` in `wrangler.toml` points at it.
 2. **The schema.** Read `schema.graphql`. Descriptions in quotes become documentation in the playground.
 3. **The server.** Read `server.ts`. The only dependency is `graphql`.
 4. **Run it.**

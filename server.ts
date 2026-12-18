@@ -20,14 +20,33 @@ const MAX_FIRST = 50;
 const page = (first?: number | null) =>
   Math.min(Math.max(first ?? 10, 0), MAX_FIRST);
 
+// Keeps what `load` returned for five minutes. A failed load is not kept: the
+// next request tries again, and a failed refresh keeps the last good copy.
+function cached<T>(load: () => Promise<T>, maxAge = 5 * 60_000) {
+  let value: Promise<T> | undefined;
+  let loadedAt = 0;
+  return () => {
+    if (!value || Date.now() - loadedAt > maxAge) {
+      const previous = value;
+      const next = load().catch((error) => {
+        if (previous) return previous;
+        if (value === next) value = undefined;
+        throw error;
+      });
+      value = next;
+      loadedAt = Date.now();
+    }
+    return value;
+  };
+}
+
 export function createHandler(
   sdl: string,
   playground: string,
   load: () => Promise<Data>,
 ) {
   const schema = buildSchema(sdl);
-  // Loaded and prepared once, on the first request, then kept.
-  let root: Promise<ReturnType<typeof rootValue>> | undefined;
+  const root = cached(() => load().then(rootValue));
 
   // The resolvers are plain objects and functions named like the schema.
   function rootValue(data: Data) {
@@ -84,7 +103,7 @@ export function createHandler(
       schema,
       source: body?.query ?? "",
       variableValues: body?.variables,
-      rootValue: await (root ??= load().then(rootValue)),
+      rootValue: await root(),
     });
     return Response.json(result, {
       headers: { "access-control-allow-origin": "*" },

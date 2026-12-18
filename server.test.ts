@@ -58,3 +58,16 @@ test("an invalid query gets errors", async () => {
   const body = await ask("{ nope }");
   assert.ok(body.errors.length > 0);
 });
+
+test("a failed load is tried again", async () => {
+  let calls = 0;
+  const flaky = createHandler(readFileSync("schema.graphql", "utf8"), "", async () => {
+    if (++calls === 1) throw new Error("no data yet");
+    return data;
+  });
+  const request = () =>
+    new Request("http://localhost/graphql", { method: "POST", body: '{"query":"{ stats { videos } }"}' });
+  await assert.rejects(flaky(request()));
+  const body = (await (await flaky(request())).json()) as any;
+  assert.equal(body.data.stats.videos, data.videos.length);
+});
