@@ -89,20 +89,36 @@ export function createHandler(
       return Response.redirect(new URL("/graphql", url), 302);
     }
 
-    let body: { query?: string; variables?: Record<string, unknown> };
-    if (request.method === "POST") body = await request.json();
-    else if (url.searchParams.has("query")) {
-      body = { query: url.searchParams.get("query")! };
-    } else {
-      return new Response(playground, {
-        headers: { "content-type": "text/html; charset=utf-8" },
-      });
+    let body: {
+      query?: string;
+      variables?: Record<string, unknown>;
+      operationName?: string;
+    };
+    try {
+      if (request.method === "POST") body = await request.json();
+      else if (url.searchParams.has("query")) {
+        body = {
+          query: url.searchParams.get("query")!,
+          variables: JSON.parse(url.searchParams.get("variables") ?? "{}"),
+          operationName: url.searchParams.get("operationName") ?? undefined,
+        };
+      } else {
+        return new Response(playground, {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+    } catch {
+      return Response.json(
+        { errors: [{ message: "The request is not valid JSON." }] },
+        { status: 400, headers: { "access-control-allow-origin": "*" } },
+      );
     }
 
     const result = await graphql({
       schema,
       source: body?.query ?? "",
       variableValues: body?.variables,
+      operationName: body?.operationName,
       rootValue: await root(),
     });
     return Response.json(result, {

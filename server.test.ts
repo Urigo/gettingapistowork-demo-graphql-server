@@ -71,3 +71,29 @@ test("a failed load is tried again", async () => {
   const body = (await (await flaky(request())).json()) as any;
   assert.equal(body.data.stats.videos, data.videos.length);
 });
+
+test("a body that is not JSON is a 400", async () => {
+  const response = await handle(new Request("http://localhost/graphql", { method: "POST", body: "{nope" }));
+  assert.equal(response.status, 400);
+});
+
+test("operationName picks the operation", async () => {
+  const response = await handle(
+    new Request("http://localhost/graphql", {
+      method: "POST",
+      body: JSON.stringify({
+        query: "query A { stats { videos } } query B { stats { guests } }",
+        operationName: "B",
+      }),
+    }),
+  );
+  assert.deepEqual(await response.json(), { data: { stats: { guests: data.guests.length } } });
+});
+
+test("GET takes variables", async () => {
+  const url = new URL("http://localhost/graphql");
+  url.searchParams.set("query", "query ($id: ID!) { guest(id: $id) { name } }");
+  url.searchParams.set("variables", '{"id":"mike-amundsen"}');
+  const response = await handle(new Request(url));
+  assert.deepEqual(await response.json(), { data: { guest: { name: "Mike Amundsen" } } });
+});
