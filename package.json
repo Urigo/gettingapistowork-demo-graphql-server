@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "graphql": "^17.1.0",
+    "graphql-scalars": "^2.0.1",
     "graphql-yoga": "^6.2.0"
   },
   "devDependencies": {

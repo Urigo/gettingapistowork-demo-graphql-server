@@ -27,8 +27,13 @@ type Guest {
 type Video {
   id: ID!
   title: String!
+  "The day the video was published."
+  publishedOn: LocalDate!
   "Publication date, YYYY-MM-DD."
-  date: String!
+  date: String! @deprecated(reason: "Use `publishedOn`, which is a `LocalDate`.")
   url: String!
   guests: [Guest!]!
 }
+
+"A date without a time, YYYY-MM-DD."
+scalar LocalDate @specifiedBy(url: "https://scalars.graphql.org/andimarek/local-date.html")

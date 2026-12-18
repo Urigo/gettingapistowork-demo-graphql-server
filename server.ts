@@ -8,6 +8,7 @@ import {
   type SelectionSetNode,
   type ValidationRule,
 } from "graphql";
+import { LocalDateResolver } from "graphql-scalars";
 import { createSchema, createYoga, type Plugin } from "graphql-yoga";
 
 export type Video = {
@@ -135,9 +136,11 @@ export function createServer(sdl: string, load: () => Promise<Data>) {
             db.videosByGuest.get(guest.id)!.slice(0, page(first)),
         },
         Video: {
+          publishedOn: (video: Video) => video.date,
           guests: (video: Video, _args, { db }) =>
             video.guests.map((id) => db.guestById.get(id)),
         },
+        LocalDate: LocalDateResolver,
       },
     }),
     context: async () => ({ db: await db() }),

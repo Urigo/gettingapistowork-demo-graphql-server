@@ -31,10 +31,16 @@ test("stats counts videos and guests", async () => {
 });
 
 test("a guest's videos are newest first", async () => {
-  const { data: d } = await ask('{ guest(id: "mike-amundsen") { name videoCount videos(first: 3) { title date } } }');
+  const { data: d } = await ask('{ guest(id: "mike-amundsen") { name videoCount videos(first: 3) { title publishedOn } } }');
   assert.equal(d.guest.name, "Mike Amundsen");
-  const dates = d.guest.videos.map((v: any) => v.date);
+  const dates = d.guest.videos.map((v: any) => v.publishedOn);
   assert.deepEqual(dates, [...dates].sort().reverse());
+});
+
+test("publishedOn is the date, and date still answers", async () => {
+  const { data: d } = await ask("{ videos(first: 1) { date publishedOn } }");
+  assert.match(d.videos[0].publishedOn, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(d.videos[0].publishedOn, d.videos[0].date);
 });
 
 test("unknown guest is null, not an error", async () => {

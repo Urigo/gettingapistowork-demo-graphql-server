@@ -35,7 +35,7 @@ A GraphQL endpoint with three entry points, `stats`, `guest(id)` and `videos(sea
    ```
    {
      stats { videos guests }
-     guest(id: "mike-amundsen") { name videoCount videos(first: 3) { title date } }
+     guest(id: "mike-amundsen") { name videoCount videos(first: 3) { title publishedOn } }
    }
    ```
    or from a terminal:
@@ -52,7 +52,7 @@ A video has guests and a guest has videos, so a short query can ask for a very l
 
 ## Changing the schema
 
-A client that works today should work tomorrow. So a field is not renamed or retyped: the new field is added and the old one is marked `@deprecated`. On a pull request, CI runs [GraphQL Inspector](https://the-guild.dev/graphql/inspector) and fails if `schema.graphql` changed in a way that would break a client.
+A client that works today should work tomorrow. So a field is not renamed or retyped: the new field is added and the old one is marked `@deprecated`, the way `Video.date` is here. On a pull request, CI runs [GraphQL Inspector](https://the-guild.dev/graphql/inspector) and fails if `schema.graphql` changed in a way that would break a client.
 
 ## What it leaves out
 
